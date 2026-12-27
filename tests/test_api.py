@@ -1,3 +1,4 @@
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,9 +11,6 @@ def client(tmp_path, monkeypatch):
     # Use an isolated temporary SQLite database
     db_path = tmp_path / "test_ticketrouter.db"
     monkeypatch.setenv("TICKETROUTER_DB", str(db_path))
-
-    from app.database import init_db
-    init_db()
 
     # Mock the ML predictor
     class MockPredictor:
@@ -28,10 +26,10 @@ def client(tmp_path, monkeypatch):
                 "inference_latency_ms": 5.0,
             }
 
-    with TestClient(app) as test_client:
-        # Override the real predictor after FastAPI lifespan startup
-        app.state.predictor = MockPredictor()
-        yield test_client
+    # FastAPI constructs the predictor during lifespan startup.
+    with patch("app.main.TicketPredictor", MockPredictor):
+        with TestClient(app) as test_client:
+            yield test_client
 
 
 def test_health_endpoint(client):
@@ -116,3 +114,4 @@ def test_missing_ticket(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Ticket not found"
+
